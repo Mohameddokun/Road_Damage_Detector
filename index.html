@@ -109,7 +109,26 @@
             <strong class="metric-value" id="metric-total">0</strong>
           </div>
         </div>
-
+<!-- Confidence Threshold Slider -->
+        <div class="threshold-box">
+          <div class="threshold-header">
+            <label for="conf-slider" class="metric-label">Confidence Threshold</label>
+            <span id="conf-value" class="threshold-pill">0.33 (33%)</span>
+          </div>
+          <input
+            type="range"
+            id="conf-slider"
+            min="0.10"
+            max="0.90"
+            step="0.01"
+            value="0.33"
+          />
+          <div class="threshold-scale">
+            <span>0.10 (Sensitive)</span>
+            <span>0.33</span>
+            <span>0.90 (Strict)</span>
+          </div>
+        </div>
         <h3 class="section-title">Damage Breakdown</h3>
         <div class="damage-list">
           <div class="damage-item">
