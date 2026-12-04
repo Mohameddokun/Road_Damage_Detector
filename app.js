@@ -6,12 +6,13 @@ const WS_URL = "wss://road-damage-api.lemoncoast-6fffcba2.uaenorth.azurecontaine
 // ==========================================
 const tabButtons = document.querySelectorAll(".tab-btn");
 const tabPanels = document.querySelectorAll(".tab-panel");
+let activeTab = "image";
 
 tabButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
     const target = btn.dataset.tab;
+    activeTab = target;
 
-    // Stop live camera automatically if switching away from Live tab
     if (target !== "live" && liveRunning) {
       stopLiveStream();
     }
@@ -63,7 +64,43 @@ function updateAnalytics({ counts = {}, fps = 0, road_condition = "Waiting" }) {
 }
 
 // ==========================================
-// 2. Image Analysis (POST /predict/image)
+// 2. Confidence Threshold Slider
+// ==========================================
+const confSlider = document.getElementById("conf-slider");
+const confValue = document.getElementById("conf-value");
+
+function getConfidence() {
+  return Number(confSlider.value).toFixed(2);
+}
+
+function renderConfidenceLabel() {
+  const val = Number(confSlider.value);
+  confValue.textContent = `${val.toFixed(2)} (${Math.round(val * 100)}%)`;
+}
+
+renderConfidenceLabel();
+
+// Live update while dragging
+confSlider.addEventListener("input", () => {
+  renderConfidenceLabel();
+
+  // Push new threshold live over WebSocket if camera is active
+  if (liveRunning && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ conf: Number(getConfidence()) }));
+  }
+});
+
+// Trigger re-analysis on slider release
+confSlider.addEventListener("change", () => {
+  if (activeTab === "image" && selectedImageFile && !isAnalyzingImage) {
+    analyzeSelectedImage();
+  } else if (activeTab === "video" && selectedVideoFile && !isAnalyzingVideo) {
+    setStatus(`Threshold set to ${getConfidence()} — click "Analyze Video" to re-run.`, { loading: false });
+  }
+});
+
+// ==========================================
+// 3. Image Analysis (POST /predict/image)
 // ==========================================
 const imageInput = document.getElementById("image-input");
 const imageFileName = document.getElementById("image-file-name");
@@ -75,6 +112,7 @@ const imageDownload = document.getElementById("image-download");
 
 let selectedImageFile = null;
 let imageObjectUrl = null;
+let isAnalyzingImage = false;
 
 imageInput.addEventListener("change", () => {
   const file = imageInput.files[0];
@@ -94,14 +132,17 @@ imageInput.addEventListener("change", () => {
   clearStatus();
 });
 
-btnAnalyzeImage.addEventListener("click", async () => {
-  if (!selectedImageFile) return;
+async function analyzeSelectedImage() {
+  if (!selectedImageFile || isAnalyzingImage) return;
 
+  const conf = getConfidence();
   const formData = new FormData();
   formData.append("file", selectedImageFile);
+  formData.append("conf", conf);
 
+  isAnalyzingImage = true;
   btnAnalyzeImage.disabled = true;
-  setStatus("Analyzing image on Azure (first request may take 20–30s on cold start)...", { loading: true });
+  setStatus(`Analyzing image at threshold ${conf} (first request may take 20–30s on cold start)...`, { loading: true });
 
   try {
     const res = await fetch(`${API_BASE}/predict/image`, {
@@ -126,12 +167,15 @@ btnAnalyzeImage.addEventListener("click", async () => {
   } catch (err) {
     setStatus(`Image analysis failed: ${err.message}`, { error: true });
   } finally {
+    isAnalyzingImage = false;
     btnAnalyzeImage.disabled = false;
   }
-});
+}
+
+btnAnalyzeImage.addEventListener("click", analyzeSelectedImage);
 
 // ==========================================
-// 3. Video Analysis (POST /predict/video)
+// 4. Video Analysis (POST /predict/video)
 // ==========================================
 const videoInput = document.getElementById("video-input");
 const videoFileName = document.getElementById("video-file-name");
@@ -144,6 +188,7 @@ const framesInfo = document.getElementById("frames-info");
 
 let selectedVideoFile = null;
 let videoObjectUrl = null;
+let isAnalyzingVideo = false;
 
 videoInput.addEventListener("change", () => {
   const file = videoInput.files[0];
@@ -165,13 +210,16 @@ videoInput.addEventListener("change", () => {
 });
 
 btnAnalyzeVideo.addEventListener("click", async () => {
-  if (!selectedVideoFile) return;
+  if (!selectedVideoFile || isAnalyzingVideo) return;
 
+  const conf = getConfidence();
   const formData = new FormData();
   formData.append("file", selectedVideoFile);
+  formData.append("conf", conf);
 
+  isAnalyzingVideo = true;
   btnAnalyzeVideo.disabled = true;
-  setStatus("Processing video on Azure CPU — this may take up to a few minutes depending on clip length...", { loading: true });
+  setStatus(`Processing video at threshold ${conf} on Azure CPU — please wait...`, { loading: true });
 
   try {
     const res = await fetch(`${API_BASE}/predict/video`, {
@@ -198,12 +246,13 @@ btnAnalyzeVideo.addEventListener("click", async () => {
   } catch (err) {
     setStatus(`Video analysis failed: ${err.message}`, { error: true });
   } finally {
+    isAnalyzingVideo = false;
     btnAnalyzeVideo.disabled = false;
   }
 });
 
 // ==========================================
-// 4. Live Camera Stream (WS /ws/live)
+// 5. Live Camera Stream (WS /ws/live)
 // ==========================================
 const btnStartLive = document.getElementById("btn-start-live");
 const btnStopLive = document.getElementById("btn-stop-live");
@@ -275,14 +324,14 @@ btnStartLive.addEventListener("click", async () => {
     await webcamVideo.play();
 
     setStatus("Connecting to Azure live stream (cold start may take 20–30s)...", { loading: true });
-    ws = new WebSocket(WS_URL);
+    ws = new WebSocket(`${WS_URL}?conf=${getConfidence()}`);
 
     ws.onopen = () => {
       liveRunning = true;
       btnStopLive.disabled = false;
       liveOutput.classList.remove("hidden");
       livePlaceholder.classList.add("hidden");
-      setStatus("Live detection active", { loading: false });
+      setStatus("Live detection active — slide threshold anytime to adjust sensitivity", { loading: false });
       sendLiveFrame();
     };
 
@@ -293,7 +342,6 @@ btnStartLive.addEventListener("click", async () => {
       }
       updateAnalytics(data);
 
-      // Wait for each processed reply before sending the next frame
       if (liveRunning) {
         requestAnimationFrame(sendLiveFrame);
       }
