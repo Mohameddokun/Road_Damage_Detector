@@ -412,7 +412,80 @@ body {
 .hidden {
   display: none !important;
 }
+/* Confidence Threshold Slider */
+.threshold-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 20px;
+}
 
+.threshold-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.threshold-header .metric-label {
+  margin-bottom: 0;
+}
+
+.threshold-pill {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--gold);
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+#conf-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  outline: none;
+  cursor: pointer;
+}
+
+#conf-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid #111;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+#conf-slider::-webkit-slider-thumb:hover {
+  background: var(--gold-hover);
+  transform: scale(1.1);
+}
+
+#conf-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid #111;
+  cursor: pointer;
+}
+
+.threshold-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 6px;
+}
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr;
