@@ -353,6 +353,7 @@ function upsertHazard(rec, { continuous = false } = {}) {
   dup.condition = worseCondition(dup.condition, rec.condition);
   if (rec.alert === "fired") dup.alert = "fired";
   if (rec.note) dup.note = rec.note;
+  if (rec.imageUrl) dup.imageUrl = rec.imageUrl;
 
   const changed = newSighting || before !== [dup.conf, dup.total, dup.score, dup.alert, dup.condition].join("|");
   if (newSighting) {
@@ -407,6 +408,7 @@ async function recordHazards({ source, data, sev = null, alert = "none", note = 
       ...base, id: makeId(ts), cls: null, conf: null, total: 0,
       counts: { D00: 0, D10: 0, D20: 0, D40: 0 },
       level: sev ? sev.level : "LOW", score: sev ? sev.score : 0, method: sev ? sev.method : "count",
+      imageUrl: data.output_url ? `${API_BASE}${data.output_url}` : null,
     });
     if (hazardLog.length > LOG_MAX) hazardLog.length = LOG_MAX;
     changed = true;
@@ -424,6 +426,7 @@ async function recordHazards({ source, data, sev = null, alert = "none", note = 
       ...base, id: makeId(ts), cls, counts: only, total: only[cls],
       conf: mine && mine.length ? Math.max(...mine.map((d) => Number(d.conf) || 0)) : null,
       level: clsSev.level, score: clsSev.score, method: clsSev.method,
+      imageUrl: data.output_url ? `${API_BASE}${data.output_url}` : null,
     };
     if (upsertHazard(rec, { continuous: live })) changed = true;
   });
@@ -528,6 +531,7 @@ $("clearLog").addEventListener("click", () => {
   hazardLog = [];
   lastSig = "";
   lastInspection = null;
+  lastAnnotatedUrl = null;
   try { localStorage.removeItem(LAST_KEY); } catch (e) {}
   refreshLogViews();
 });
@@ -1370,7 +1374,8 @@ async function exportPDF(entries) {
     y += 18;
 
     let imgData = null;
-    if (lastAnnotatedUrl) { try { imgData = await loadImageData(lastAnnotatedUrl); } catch (e) { imgData = null; } }
+    const heroUrl = lastAnnotatedUrl || latest.imageUrl;
+    if (heroUrl) { try { imgData = await loadImageData(heroUrl); } catch (e) { imgData = null; } }
     const y0 = y;
     const kv = [
       ["Timestamp", fmtTs(latest.ts)],
@@ -1491,6 +1496,73 @@ async function exportPDF(entries) {
       });
       y += rowH;
     });
+
+    // Annotated Hazard Scans Gallery (All images in the log)
+    const entriesWithImages = entries.filter((e) => e.imageUrl);
+    if (entriesWithImages.length > 0) {
+      doc.addPage();
+      y = M;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.setTextColor(15, 23, 42);
+      doc.text("Annotated Hazard Scans Gallery", M, y);
+      y += 8;
+      doc.setDrawColor(220, 226, 236);
+      doc.line(M, y, W - M, y);
+      y += 18;
+
+      const cardW = (W - 2 * M - 16) / 2; // 2 images per row
+      const imgH = 135;
+      let col = 0;
+
+      for (let idx = 0; idx < entriesWithImages.length; idx++) {
+        const item = entriesWithImages[idx];
+        let scanImg = null;
+        try {
+          scanImg = await loadImageData(item.imageUrl);
+        } catch (err) {
+          scanImg = null;
+        }
+        if (!scanImg) continue;
+
+        if (y + imgH + 45 > H - 30) {
+          doc.addPage();
+          y = M;
+          col = 0;
+        }
+
+        const x = M + col * (cardW + 16);
+
+        doc.setFillColor(246, 248, 252);
+        doc.roundedRect(x, y, cardW, imgH + 34, 5, 5, "F");
+
+        const scale = Math.min((cardW - 12) / scanImg.w, (imgH - 8) / scanImg.h);
+        const drawW = scanImg.w * scale;
+        const drawH = scanImg.h * scale;
+        const imgX = x + (cardW - drawW) / 2;
+        const imgY = y + 6 + (imgH - 8 - drawH) / 2;
+
+        doc.addImage(scanImg.url, "JPEG", imgX, imgY, drawW, drawH);
+
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+        const title = `${item.cls || "Scan"} (${CLASS_NAME[item.cls] || item.condition}) - ${item.level}`;
+        doc.text(title, x + 8, y + imgH + 10);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.2);
+        doc.setTextColor(91, 107, 133);
+        doc.text(`${fmtTs(item.lastTs || item.ts)} | Cost: ${money(estimateCost(item.counts).total)} EGP`, x + 8, y + imgH + 22);
+
+        col++;
+        if (col === 2) {
+          col = 0;
+          y += imgH + 44;
+        }
+      }
+      if (col === 1) y += imgH + 44;
+    }
 
     // notes
     if (y + 62 > H - 40) { doc.addPage(); y = M; }
